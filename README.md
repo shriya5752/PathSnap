@@ -9,11 +9,14 @@ Use PowerShell with Python 3.14 and Node 22 (22.13 or newer in the 22.x series).
 ```powershell
 python -m pip install -r backend/requirements-model.txt
 python scripts/generate_sample_trips.py
+$env:PATHSNAP_MODE = 'trained'
 $env:PATHSNAP_TRIP_ROOT = (Resolve-Path 'sample_data').Path
 $env:PATHSNAP_MODEL = (Resolve-Path 'artifacts/person2/hgb_full_train.joblib').Path
 $env:PATHSNAP_EVALUATE_REFERENCE = '1'
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
+
+The API validates its configured model and catalog before serving. Check trained readiness from another PowerShell with `Invoke-RestMethod http://127.0.0.1:8000/ready`.
 
 From a second PowerShell at the repository root, start the frontend. The session variables override any saved Vite environment settings.
 
@@ -30,7 +33,7 @@ Open http://localhost:5173, choose a trip, and select **Reconstruct Route**. The
 Run the tests from a PowerShell at the repository root after installing the backend dependencies. The backend tests load the checked-in classifier directly and need no running server.
 
 ```powershell
-python -m pip install pytest
+python -m pip install -r backend/requirements-test.txt
 python -m pytest -p no:cacheprovider tests
 Set-Location frontend
 node --test tests/api.test.js

@@ -7,7 +7,7 @@ import re
 import numpy as np
 
 from preprocessing.create_features import candidate_features, project
-from preprocessing.load_data import Trip, load_trip
+from preprocessing.load_data import Trip, load_reference, load_trip
 
 from .hmm import Comparison, decode_trip
 from .routing import Candidate, DecoderConfig, RoadGraph
@@ -23,17 +23,19 @@ class Prediction:
 
     def response(self, metrics):
         blocks = self.comparison.decoded.route_blocks
-        route = []
-        if blocks:
-            # The agreed API has one polyline. Return the longest contiguous block.
-            primary = max(blocks, key=lambda block: self.arc_lengths[block].sum())
-            starts = self.trip.arcs[primary, 0]
-            final = self.trip.arcs[primary[-1], 1]
-            route = self.trip.nodes[np.append(starts, final)][:, ::-1].tolist()
+        geometry = []
+        for block in blocks:
+            starts = self.trip.arcs[block, 0]
+            final = self.trip.arcs[block[-1], 1]
+            geometry.append(self.trip.nodes[np.append(starts, final)][:, ::-1].tolist())
+        # Preserve the single-polyline contract for existing clients.
+        primary = max(range(len(blocks)), key=lambda index: self.arc_lengths[blocks[index]].sum(), default=None)
+        route = geometry[primary] if primary is not None else []
         return {
             "trip_id": self.trip.trip_id,
             "gps_points": self.trip.track[:, :2][:, ::-1].tolist(),
             "predicted_route": route,
+            "predicted_route_blocks": geometry,
             "predicted_arc_ids": [arc for block in blocks for arc in block],
             "metrics": metrics,
             "model_name": self.model_name,
@@ -59,6 +61,23 @@ class TripStore:
         if trip_id not in self.trip_ids():
             raise KeyError(trip_id)
         return self.root / trip_id
+
+    def validate(self, evaluate_reference=False):
+        """Validate the serving catalog before accepting trained requests."""
+        discovered = set(self.trip_ids())
+        for entry in self.root.iterdir():
+            if entry.is_dir() and re.fullmatch(r"[0-9]{8}", entry.name) and entry.name not in discovered:
+                raise ValueError(f"Incomplete or inaccessible trip directory: {entry.name}")
+        if not discovered:
+            raise ValueError("Trip catalog has no complete trips.")
+        for trip_id in sorted(discovered):
+            directory = self.root / trip_id
+            try:
+                trip = load_trip(directory)
+                if evaluate_reference and (directory / f"{trip_id}.route").is_file():
+                    load_reference(directory, len(trip.arcs))
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Invalid trip {trip_id}: {error}") from error
 
 
 def predict_trip(directory, scorer, config=DecoderConfig()):

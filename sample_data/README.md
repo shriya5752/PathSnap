@@ -10,7 +10,7 @@ The existing trained HistGradientBoosting classifier scores candidates when the 
 | `00001002` | Parallel Roads | 15 | 12 | 32 | No |
 | `00001003` | Signal Gap | 15 | 15 | 44 | No |
 
-Urban Turns follows a connected grid through several right-angle turns. Parallel Roads has corridors 16 metres apart and enough GPS noise for both to be plausible candidates. Signal Gap has one 23-second interval, which forces a decoding break. The current API draws only the longest contiguous block, while its returned arc IDs and metrics span all blocks. The gap is excluded from the continuity denominator, so continuity can be 100% even when the response contains multiple blocks.
+Urban Turns follows a connected grid through several right-angle turns. Parallel Roads has corridors 16 metres apart and enough GPS noise for both to be plausible candidates. Signal Gap has one 23-second interval, which forces a decoding break. The API returns every block in `predicted_route_blocks`, and its arc IDs and metrics span all blocks. The existing frontend displays the longest block via the legacy `predicted_route` field. The gap is excluded from the continuity denominator, so continuity can be 100% even when the response contains multiple blocks.
 
 ## Regenerate
 

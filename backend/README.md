@@ -4,6 +4,10 @@ The API reads real GPS and road data, uses Person 1's candidate features, and ap
 
 ## Run locally
 
+For the public sample catalog and explicit trained mode, follow the [root quick start](../README.md#run-the-trained-sample-catalog-locally). In this mode both `PATHSNAP_TRIP_ROOT` and `PATHSNAP_MODEL` are required. Startup checks the fitted classifier's type, feature order, and binary labels, and parses the numbered trip directories. Reference files are checked at startup only when evaluation is enabled. Configure joblib paths using trusted artifacts.
+
+The default `PATHSNAP_MODE=auto` retains the original review and research workflows below. Use `PATHSNAP_MODE=trained` for serving the portfolio demo.
+
 Run these commands in PowerShell from the repository root. Install dependencies if needed with `python -m pip install -r backend/requirements.txt`. Person 1's candidate shortlist uses SciPy when available. The bundled NumPy fallback calculates the same nearest neighbours with deterministic index tie-breaking, so exact ties may be resolved differently.
 
 ```powershell
@@ -30,12 +34,13 @@ Unset `PATHSNAP_TRIP_ROOT` to serve only the synthetic Review 1 trip `00000001`.
 | Request | Response |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
+| `GET /ready` | 200 with `status`, `inference_mode`, and `model_name` after trained-mode startup validation. 503 in auto mode. |
 | `GET /trips` | A JSON array of available trip ID strings. |
-| `POST /predict` | Accepts `{"trip_id":"00000000"}`. Returns `trip_id`, `gps_points`, `predicted_route`, `predicted_arc_ids`, `metrics` and `model_name`. Unknown IDs return 404. |
+| `POST /predict` | Accepts `{"trip_id":"00000000"}`. Returns `trip_id`, `gps_points`, `predicted_route`, `predicted_route_blocks`, `predicted_arc_ids`, `metrics` and `model_name`. Unknown IDs return 404. |
 
-Coordinates are pairs in `[latitude, longitude]` order and road arcs retain their original integer IDs. When a trip has multiple disconnected blocks, `predicted_arc_ids` includes all blocks in chronological order. The current single-polyline contract displays the longest contiguous block by road distance, which avoids drawing across gaps. The response reports the decoded block count in `metrics.route_blocks`.
+Coordinates are pairs in `[latitude, longitude]` order and road arcs retain their original integer IDs. `predicted_route_blocks` contains each block's polyline in chronological order. Draw them separately to preserve gaps. `predicted_arc_ids` is the flattened sequence across the same blocks, and `metrics.route_blocks` counts them. The legacy `predicted_route` field, used by the current frontend, contains the longest block by road distance. Readiness reflects validation at startup. Restart after changing the catalog or artifact.
 
-Synthetic mode returns `metrics: null`. Real mode always reports computed continuity and coverage. Set `PATHSNAP_EVALUATE_REFERENCE=1` only for permitted server-side evaluation to enable pointwise accuracy and sequence similarity when the trip has a reference. The frontend's `metrics.accuracy` field mirrors `metrics.pointwise_accuracy`. Reference files are read after prediction and their contents are never returned in the API. If no reference is present, reference-dependent metrics are null.
+Synthetic mode returns `metrics: null`. Real mode reports computed continuity and coverage. Set `PATHSNAP_EVALUATE_REFERENCE=1` for permitted server-side evaluation to enable pointwise accuracy and sequence similarity when the trip has a reference. The frontend's `metrics.accuracy` field mirrors `metrics.pointwise_accuracy`. Per-request evaluation reads references after prediction and the API never returns their contents. If no reference is present, reference-dependent metrics are null.
 
 ## Person 2 model handoff
 
