@@ -1,4 +1,7 @@
 __pycache__/
+.pytest_cache/
+/output/milestone0-audit-build/
+/Microsoft/Windows/PowerShell/ModuleAnalysisCache
 *.pyc
 .venv/
 data/

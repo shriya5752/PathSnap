@@ -1,0 +1,5 @@
+*.track text eol=lf
+*.nodes text eol=lf
+*.arcs text eol=lf
+*.route text eol=lf
+catalog.json text eol=lf
