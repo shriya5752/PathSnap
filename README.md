@@ -1,89 +1,170 @@
-PathSnap — GPS Map Matching and Route Reconstruction
-Team 067 · GPS map matching using candidate road segments, supervised classifiers, and HMM/Viterbi decoding.
+![PathSnap · The Route Atlas — From noisy GPS to a connected route](docs/assets/banner.svg)
 
-PathSnap reconstructs the road route followed by a vehicle from noisy GPS observations. The pipeline reads GPS tracks and a directed road network, generates nearby candidate road arcs, scores each candidate using geometric and motion features, and applies Viterbi decoding to obtain a more continuous route. A FastAPI backend serves predictions to a React/Leaflet map interface.
-Team
-- Shruti Choudhary — PES1UG24AM271
-- Shriya Vasundhara Singh — PES1UG24AM269
-- Shristi Shukla — PES1UG24AM268
-- Shriyadita Mohanty — PES1UG24AM270
+<p align="center">
+  <a href="#run-locally">Run locally</a> ·
+  <a href="#three-journeys">Sample journeys</a> ·
+  <a href="#how-it-works">Architecture</a> ·
+  <a href="#academic-results">Results</a> ·
+  <a href="backend/README.md">API guide</a>
+</p>
 
+When two streets are 16 metres apart, a GPS reading can land closer to the wrong one. **PathSnap** uses the points before and after it to work out which sequence of roads best explains the journey. This is called *map matching*.
 
-Repository structure
-Folder	Contents
-preprocessing/	Dataset exploration, candidate generation, feature extraction, weak labels
-models/	Five classifiers, cross-validation, Bayesian tuning, evaluations
-backend/	FastAPI endpoints, model scoring, HMM/Viterbi, route reconstruction
-frontend/	React/Vite/Leaflet interactive map
-visualizations/	Map generation including Folium
-results/	Recorded metrics and evaluation CSVs
-artifacts/	Trained model artifacts, when available
-tests/	Automated checks
-report/	Technical documentation and submission report
+The repository includes a trained classifier and three generated journeys. Each click on **Reconstruct route** runs inference on your machine. You can try all three without downloading the academic dataset.
 
+## Three journeys
 
-Dataset and features
-The supplied dataset contains .track GPS observations, .nodes road-network nodes, .arcs directed road segments, and .route reference arc sequences. Do not commit raw student data. Keep the extracted dataset outside the repository or in an ignored directory.
-- Training: 80 trips, 208,417 GPS observations.
-- Student test: 10 trips, 19,160 GPS observations.
-- Candidate generation: up to 10 nearby road arcs per GPS observation.
-- Eight model features: distance_m, heading_diff_deg, speed_mps, segment_length_m, time_gap_s, projection_fraction, heading_valid, time_valid.
-- Weak labels are created through monotone reference-route alignment. Ambiguous and far observations are excluded from supervised learning.
-Model comparison
-Five models were evaluated using trip-grouped cross-validation. The following are recorded experimental results, not synthetic training curves.
-Model	CV Macro F1	Student-test Top-1	Student-test Macro F1	Log loss
-Logistic Regression	0.8417	0.8730	0.8509	0.1284
-KNN	0.8719	0.8458	0.8868	0.2806
-Decision Tree	0.8874	0.8572	0.9028	0.2706
-Random Forest	0.9006	0.8845	0.9155	0.0779
-Histogram Gradient Boosting	0.9058	0.8825	0.9198	0.0713
+Start with **Urban Turns**. Switch between **GPS**, **Route** and **Overlay** to see where the terracotta observations drift away from the teal route. This journey includes an authored reference so you can check the model's choices.
 
+![Urban Turns in Route Atlas with 27 GPS observations, a reconstructed route and journey metrics](docs/assets/urban-turns.png)
 
-Bayesian optimisation: Optuna TPE, 20 trials, maximising five-fold grouped-CV Macro F1. Best recorded objective: 0.906262. The tuned experiment used max_iter=55, max_leaf_nodes=41, learning_rate=0.10011158, min_samples_leaf=20, and l2_regularization=0.00093236. Tuned student-test Top-1: 0.883002; Macro F1: 0.920065; log loss: 0.071975. The untuned comparison had 0.882504, 0.919788 and 0.071283, respectively.
+| [Parallel Roads](docs/assets/parallel-roads.png) | [Signal Gap](docs/assets/signal-gap.png) |
+| --- | --- |
+| Two roads run side by side. Watch which corridor the decoder selects as the observations drift between them. | A 23-second outage exceeds the decoder's ten-second limit. The map draws two blocks and leaves the gap open. |
+| [![Parallel Roads reconstruction](docs/assets/parallel-roads.png)](docs/assets/parallel-roads.png) | [![Signal Gap reconstruction with two separate route blocks](docs/assets/signal-gap.png)](docs/assets/signal-gap.png) |
 
-Important: The decoder comparison and single-laptop demonstration used the separately trained artifacts/person2/hgb_full_train.joblib model, configured with max_iter=100 and max_leaf_nodes=31, not the Optuna-tuned model.
-HMM/Viterbi results
-Each hidden state is a candidate directed road arc. Classifier probabilities provide emission scores; directed shortest-path feasibility and disagreement between network travel distance and GPS displacement provide transition scores. Missing candidates, invalid time gaps, and disconnected transitions split decoding blocks.
-Ten student-test trips	Classifier only	Classifier + Viterbi
-Pooled pointwise accuracy	88.45%	93.23%
-Pooled route continuity	88.58%	99.92%
-Mean route sequence similarity	42.39%	73.29%
+Both journeys show **N/A** for accuracy because neither has a reference route. Continuity counts connected transitions among eligible pairs and excludes invalid time gaps. A continuous route can still follow the wrong street.
 
+All three screenshots show local trained inference on [generated roads and observations](sample_data/README.md). Timing varies by machine. These examples illustrate model behaviour and cannot establish real-world accuracy.
 
-Not every trip improved: for trip 00000007, pointwise accuracy decreased from 92.28% to 88.58%, while continuity rose from 90.10% to 100.00%.
-Local setup — Windows PowerShell
-Use a compatible Python environment and Node.js supported by the Vite version in frontend/package.json.
-1. Clone this repository and extract the supplied student dataset separately.
-2. Install backend/model dependencies from the repository root:
-python -m pip install -r backend/requirements-model.txt
-$env:PATHSNAP_TRIP_ROOT = 'C:\path\to\Student folder\student_test'
+## How it works
+
+![React sends a trip ID to FastAPI. A spatial index finds candidate roads, eight features feed the classifier, and HMM transitions and Viterbi produce route blocks for Leaflet.](docs/assets/architecture.svg)
+
+1. **Find nearby roads.** [Preprocessing](preprocessing/) searches a spatial index for directed road segments near each observation.
+2. **Score each candidate.** Eight features describe how well the road fits the GPS reading and movement. The [trained classifier](artifacts/person2/model_metadata.json) scores each candidate.
+3. **Connect observations.** The [hidden Markov model](backend/hmm.py) accounts for travel between candidate roads. [Viterbi](backend/viterbi.py) selects a sequence for each uninterrupted block.
+4. **Inspect the result.** [Route Atlas](frontend/src/components/RouteMap.jsx) draws each block independently and lets you compare it with the input points.
+
+## Academic results
+
+On ten student-test trips, adding Viterbi to the same classifier improved pointwise accuracy by **4.78 percentage points**. The largest improvement was in how closely the predicted road sequence matched the reference.
+
+| Metric | Classifier alone | Classifier + Viterbi |
+| --- | ---: | ---: |
+| Pointwise accuracy | 88.45% | **93.23%** |
+| Route continuity | 88.58% | **99.92%** |
+| Mean sequence similarity | 42.39% | **73.29%** |
+
+These [historical results](results/hgb_student_test_viterbi.csv) pool correct observations and connected pairs over their respective eligible totals. Sequence similarity is the mean of the ten trip scores. The three examples above are separate from this evaluation.
+
+<details>
+<summary>Team 067 experiments and model selection</summary>
+
+The [academic dataset](results/person1/partition_summary.csv) contained 208,417 observations across 80 training trips and 19,160 observations across ten student-test trips. The team aligned observations to the reference route in travel order and excluded ambiguous or distant matches from supervised learning.
+
+The team compared five classifiers using [trip-grouped cross-validation](results/person2/sampled_80trip_summary.csv). The table shows the original model comparison before route decoding.
+
+| Classifier | CV macro F1 | Student-test top-1 | Student-test macro F1 | Log loss |
+| --- | ---: | ---: | ---: | ---: |
+| Logistic regression | 0.8417 | 0.8730 | 0.8509 | 0.1284 |
+| KNN | 0.8719 | 0.8458 | 0.8868 | 0.2806 |
+| Decision tree | 0.8874 | 0.8572 | 0.9028 | 0.2706 |
+| Random forest | 0.9006 | 0.8845 | 0.9155 | 0.0779 |
+| Histogram gradient boosting | 0.9058 | 0.8825 | 0.9198 | 0.0713 |
+
+The [20-trial Optuna experiment](results/person2/bayesian_trials.csv) reached a best grouped CV macro F1 of 0.906262. The decoder comparison and Route Atlas use the [separately trained model](artifacts/person2/model_metadata.json) with 100 iterations and 31 maximum leaf nodes. See the [tuning comparison](results/person2/tuned_vs_untuned_student_test.csv) for the other model.
+
+The pooled results hide some trade-offs. On trip `00000007`, continuity rose from 90.10% to 100% while pointwise accuracy fell from 92.28% to 88.58%.
+
+</details>
+
+## Run locally
+
+Use Python 3.14 and Node.js 22.13 or newer in the 22.x series. Open PowerShell in the repository root.
+
+**Terminal 1 · FastAPI and the trained model**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-model.txt
+$env:PATHSNAP_MODE = 'trained'
+$env:PATHSNAP_TRIP_ROOT = (Resolve-Path 'sample_data').Path
 $env:PATHSNAP_MODEL = (Resolve-Path 'artifacts/person2/hgb_full_train.joblib').Path
-# Optional; only for permitted offline reference-based evaluation:
 $env:PATHSNAP_EVALUATE_REFERENCE = '1'
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-The trained artifact must exist at the configured path. If PATHSNAP_MODEL is omitted, real-trip mode uses a geometry baseline instead of the trained classifier. If PATHSNAP_TRIP_ROOT is omitted, the backend serves a synthetic review fixture.
-3. In another PowerShell window, start the UI:
-cd frontend
-npm ci
-Copy-Item .env.example .env.local
-Edit frontend/.env.local to contain:
-VITE_DEMO_MODE=false
-VITE_API_URL=http://localhost:8000
-Then run:
-npm run dev -- --host localhost --strictPort
-Open http://localhost:5173 and select a student-test trip. The interface supports route reconstruction, GPS observations, a map overlay, and prediction metrics. The map uses Leaflet; the separate Folium generator is in visualizations/create_maps.py.
-API
-- GET /health — server status.
-- GET /trips — available trip IDs.
-- POST /predict — JSON request such as {"trip_id":"00000052"}; returns GPS points, predicted route geometry, arc IDs, model name, and available metrics.
-API documentation is available at http://127.0.0.1:8000/docs while the backend runs. Reference-route information is for permitted server-side evaluation and is not returned as a prediction input.
-Reproducibility and testing
-python -m unittest discover -s tests
-python -m pytest -q
-cd frontend
-npm run build
-npm run lint
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+The API validates its configured model and catalog before serving. Check trained readiness from another PowerShell with `Invoke-RestMethod http://127.0.0.1:8000/ready`.
+
+**Terminal 2 · React and Leaflet**
+
+Start in the repository root again.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+$env:VITE_DEMO_MODE = 'false'
+$env:VITE_API_URL = 'http://127.0.0.1:8000'
+npm.cmd run dev -- --host localhost --port 5173 --strictPort
+```
+
+Open http://localhost:5173, choose a journey, and select **Reconstruct route**. The model in reconstruction details should be **HistGradientBoostingClassifier + HMM/Viterbi**. The generated road layer is drawn from the trip files on a neutral map. See the [sample catalog](sample_data/README.md) for trip IDs and metric interpretation.
+
+## Tests and configuration
+
+<details>
+<summary>Python, frontend and browser checks</summary>
+
+From the repository root, use the environment created above. Optional ingestion tests require the [ingestion dependencies](report/real-world-ingestion.md).
+
+```powershell
+$env:Path = "$(Resolve-Path .venv\Scripts);$env:Path"
+python -m pip install -r backend/requirements-test.txt
+python -m pytest -p no:cacheprovider tests
+Set-Location frontend
 node --test tests/api.test.js
-See [`backend/README.md`](backend/README.md), [`frontend/README.md`](frontend/README.md), [`frontend/DEPLOYMENT.md`](frontend/DEPLOYMENT.md), and [`report/integration.md`](report/integration.md) for detailed instructions and the scope of verified demonstrations. A successful same-machine API demo is not, by itself, proof of a two-laptop deployment.
-Evidence and submission
-Keep the final technical report in report/ and labelled screenshots in report/screenshots/ (create this folder if needed). Include the actual Folium map with GPS observations, road network, reference route, and predicted route; UI screenshots; and successful API logs. Avoid posting private student data or unverified evaluation claims.
+npm.cmd run lint
+$env:VITE_API_URL = '/'
+npm.cmd run build
+```
+
+The production build uses same-origin API requests by default. Serve the API at the same origin or set an HTTPS `VITE_API_URL` at build time and allow the frontend origin on the API. The public build requires trained readiness and rejects loopback API URLs and fixture mode. To use local fixtures for development, set `VITE_DEMO_MODE=true` before starting Vite.
+
+The Playwright tests launch a trained Uvicorn instance and Vite on dedicated loopback ports. Run from `frontend/` after installing the Python and Node dependencies.
+
+```powershell
+npx.cmd playwright install chromium
+npx.cmd playwright test
+```
+
+On Windows, set `$env:PATHSNAP_BROWSER_CHANNEL = 'msedge'` to use installed Microsoft Edge. Set `$env:PATHSNAP_SCREENSHOTS = (Join-Path (Get-Location) '../output/milestone3')` to capture desktop and mobile screenshots of Signal Gap.
+
+</details>
+
+## Data and reproducibility
+
+The [sample generator](scripts/generate_sample_trips.py) uses seed `20261128`. Run `python scripts/generate_sample_trips.py` to regenerate the bundled catalog.
+
+See the [GPX and OpenStreetMap workflow](report/real-world-ingestion.md) to convert a short vehicle track into a private local trip for the trained API.
+
+<details>
+<summary>Original academic dataset workflow</summary>
+
+Extract the supplied Student folder ZIP outside the repository or into an ignored directory. It must contain `train/` and `student_test/`, with numbered trip directories.
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements-person1.txt
+python -m preprocessing.explore_data --data "../Student folder" --output results/person1
+python -m visualizations.create_maps "../Student folder/train/00000001" results/person1/train_map.html
+python -m unittest discover -s tests -p test_preprocessing.py
+```
+
+Open the generated HTML in a browser. Basemap tiles require network access. Keep private trip files and interactive maps outside version control. Folium embeds GPS coordinates and road geometry directly in the HTML. The public demo reads only the three generated journeys when started with the configuration above.
+
+For permitted local evaluation, set `PATHSNAP_TRIP_ROOT` to the extracted `student_test` directory in the trained setup above. Enable reference evaluation only when permitted. The running API exposes [interactive documentation](http://127.0.0.1:8000/docs).
+
+See [Person 1 handoff](preprocessing/HANDOFF.md) for the interface, label assumptions and evaluation rules.
+
+</details>
+
+## Credits
+
+PathSnap began as an academic project by **Team 067** · Shriyadita Mohanty (Shriya), Shriya Vasundhara Singh, Shruti Choudhary and Shristi Shukla.
+
+[Team report](report/Report_067.pdf) · [Original demonstration screenshots](report/screenshots/) · [Integration notes](report/integration.md) · [Original academic README](https://github.com/shriya5752/PathSnap/blob/ab17e29cf8f7df0a3b6f554b5bd056b614acac2e/README.md)
+
+The portfolio version adds reproducible sample journeys, trained API readiness checks, interactive route comparisons and local GPX / OpenStreetMap import tools.

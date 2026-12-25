@@ -1,0 +1,38 @@
+{
+  "seed": 20261128,
+  "trips": [
+    {
+      "trip_id": "00001001",
+      "name": "Urban Turns",
+      "description": "A noisy journey through a connected urban-style grid.",
+      "provenance": "Procedurally generated road geometry and GPS observations. No academic or external data.",
+      "reference_available": true,
+      "observation_count": 27,
+      "node_count": 30,
+      "directed_arc_count": 98,
+      "expected_characteristics": "Several right-angle turns and an authored reference for evaluation."
+    },
+    {
+      "trip_id": "00001002",
+      "name": "Parallel Roads",
+      "description": "Two directed corridors, 16 metres apart, with cross streets at each grid column.",
+      "provenance": "Procedurally generated road geometry and GPS observations. No academic or external data.",
+      "reference_available": false,
+      "observation_count": 15,
+      "node_count": 12,
+      "directed_arc_count": 32,
+      "expected_characteristics": "GPS noise can put observations closer to the competing corridor. No reference metrics."
+    },
+    {
+      "trip_id": "00001003",
+      "name": "Signal Gap",
+      "description": "A continuous journey through a connected grid with a simulated signal outage.",
+      "provenance": "Procedurally generated road geometry and GPS observations. No academic or external data.",
+      "reference_available": false,
+      "observation_count": 15,
+      "node_count": 15,
+      "directed_arc_count": 44,
+      "expected_characteristics": "A 23-second observation interval forces the decoder to start another block."
+    }
+  ]
+}

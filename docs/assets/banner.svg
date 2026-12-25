@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 310" width="1200" height="310">
+  <title>PathSnap · The Route Atlas</title>
+  <defs>
+    <pattern id="streets" width="142" height="94" patternUnits="userSpaceOnUse">
+      <path d="M0 0H142V94H0Z" stroke="#d6d5c7" stroke-width="5" fill="none"/>
+      <path d="M58 0V94M58 51H142" stroke="#deddd0" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="310" rx="18" fill="#faf6eb"/>
+  <g transform="translate(610 60) rotate(-14)">
+    <rect x="-35" y="-90" width="740" height="530" fill="url(#streets)"/>
+    <path d="M375 -100Q304 82 475 160T625 418" stroke="#d2e4dd" stroke-width="38" fill="none"/>
+    <path d="M0 188H142V94H284V188H426V94H525" fill="none" stroke="#faf6eb" stroke-width="19"/>
+    <path d="M0 188H142V94H284V188H426V94H525" fill="none" stroke="#075b56" stroke-width="9" stroke-linejoin="round"/>
+    <g fill="#faf6eb" stroke="#075b56" stroke-width="6">
+      <circle cy="188" r="11"/><circle cx="525" cy="94" r="11"/>
+    </g>
+    <path d="M38 179h.1M78 195h.1M122 183h.1M154 157h.1M134 122h.1M161 89h.1M204 106h.1M249 83h.1M290 105h.1M275 148h.1M295 196h.1M336 180h.1M386 196h.1M434 173h.1M418 128h.1M448 86h.1M488 103h.1" stroke="#c35c39" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <g font-family="Arial,sans-serif">
+    <text x="57" y="69" font-size="17" letter-spacing="5" fill="#994126" font-weight="bold">THE ROUTE ATLAS</text>
+    <text x="49" y="183" font-family="Georgia,serif" font-size="114" letter-spacing="-5" fill="#103e39">PathSnap<tspan fill="#bc5531">.</tspan></text>
+    <text x="56" y="247" fill="#31544c" font-size="26">From noisy GPS to a connected route</text>
+  </g>
+</svg>

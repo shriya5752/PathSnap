@@ -1,8 +1,12 @@
 import { demoTrips } from '../fixtures/mockData.js'
 
-const env = import.meta.env ?? {}
-export const demoMode = (env.VITE_DEMO_MODE ?? 'true') === 'true'
-const base = (env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
+const modes = { trained: 'Trained model', geometry: 'Geometry baseline', synthetic: 'Synthetic API demo', fixture: 'Local fixture', unknown: 'Mode unavailable' }
+const legacyModes = new Map([
+  ['HistGradientBoostingClassifier + HMM/Viterbi', 'trained'],
+  ['Geometry baseline + HMM/Viterbi', 'geometry'],
+  ['Synthetic Viterbi demo', 'synthetic'],
+])
+export const inferenceLabel = mode => Object.hasOwn(modes, mode) ? modes[mode] : modes.unknown
 
 export function isCoordinate(point) {
   return Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
@@ -17,6 +21,26 @@ export function normalizeTrips(payload) {
   return [...new Set(ids)]
 }
 
+export function normalizeCatalog(payload) {
+  const text = ['trip_id', 'name', 'description', 'provenance', 'expected_characteristics']
+  const counts = ['observation_count', 'node_count', 'directed_arc_count']
+  if (!Array.isArray(payload?.trips) || !payload.trips.every(item => item
+    && text.every(key => typeof item[key] === 'string' && item[key].trim())
+    && counts.every(key => Number.isSafeInteger(item[key]) && item[key] > 0)
+    && typeof item.reference_available === 'boolean')) {
+    throw new Error('Invalid sample catalog from the API.')
+  }
+  return new Map(payload.trips.map(item => [item.trip_id, item]))
+}
+
+export function normalizeReadiness(payload) {
+  if (payload?.status !== 'ready' || payload.inference_mode !== 'trained'
+    || typeof payload.model_name !== 'string' || !payload.model_name.trim()) {
+    throw new Error('Invalid trained-model readiness response.')
+  }
+  return payload
+}
+
 export function normalizePrediction(data, tripId) {
   if (!data || data.trip_id !== tripId || !Array.isArray(data.gps_points)
     || !data.gps_points.every(isCoordinate) || !Array.isArray(data.predicted_route)
@@ -26,59 +50,114 @@ export function normalizePrediction(data, tripId) {
     throw new Error('Invalid prediction: check the trip ID, coordinates, arc IDs and model name.')
   }
   const route = data.predicted_route
-  const segments = !route.length ? [] : route.every(isCoordinate) ? [route] : route
-  if (!segments.every(segment => Array.isArray(segment) && segment.every(isCoordinate))) {
+  const legacy = !route.length ? [] : route.every(isCoordinate) ? [route] : route
+  const segments = data.predicted_route_blocks === undefined ? legacy : data.predicted_route_blocks
+  const validSegments = blocks => Array.isArray(blocks) && blocks.every(segment =>
+    Array.isArray(segment) && segment.length > 0 && segment.every(isCoordinate))
+  if (!validSegments(legacy) || !validSegments(segments)) {
     throw new Error('Invalid reconstructed route coordinates.')
   }
   const metrics = data.metrics ?? {}
   if (typeof metrics !== 'object' || Array.isArray(metrics)) throw new Error('Invalid prediction metrics.')
-  return { ...data, segments, metrics }
-}
-
-async function request(path, { signal, ...options } = {}) {
-  const timeout = AbortSignal.timeout(45000)
-  let response
-  let payload
-  try {
-    response = await fetch(`${base}${path}`, { ...options, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
-    payload = await response.json().catch(error => {
-      if (error instanceof SyntaxError) return undefined
-      throw error
-    })
-  } catch (error) {
-    if (signal?.aborted) throw error
-    throw new Error(timeout.aborted ? `${path} timed out.` : `Cannot reach ${base}${path}. Check the backend, network and CORS.`, { cause: error })
+  const roadNetwork = data.road_network ?? []
+  if (!validSegments(roadNetwork) || roadNetwork.some(edge => edge.length !== 2)) {
+    throw new Error('Invalid road network coordinates.')
   }
-  if (!response.ok) {
-    const detail = typeof payload?.detail === 'string' ? `: ${payload.detail}` : ''
-    throw new Error(`${path} returned HTTP ${response.status}${detail}`)
+  const mode = data.inference_mode ?? legacyModes.get(data.model_name) ?? 'unknown'
+  if (!Object.hasOwn(modes, mode)) throw new Error('Invalid inference mode.')
+  const latency = data.inference_ms ?? null
+  if (latency !== null && (!Number.isFinite(latency) || latency < 0)) throw new Error('Invalid inference latency.')
+  return { ...data, segments, metrics, roadNetwork, mode, latency }
+}
+
+export function resolveApiBase(env) {
+  const value = (env.VITE_API_URL ?? (env.DEV ? 'http://127.0.0.1:8000' : '')).trim().replace(/\/+$/, '')
+  if (!value || /^\/(?!\/)/.test(value)) return value
+  const url = new URL(value)
+  if (!['https:', 'http:'].includes(url.protocol) || url.search || url.hash || url.username || url.password) {
+    throw new Error('VITE_API_URL must be a web URL or a same-origin path.')
   }
-  if (payload === undefined) throw new Error(`${path} did not return valid JSON.`)
-  return payload
-}
-
-export async function getHealth(signal) {
-  const health = await request('/health', { signal })
-  if (health?.status !== 'ok') throw new Error('Unexpected health response.')
-  return health
-}
-
-export async function getTrips(signal) {
-  return demoMode ? Object.keys(demoTrips) : normalizeTrips(await request('/trips', { signal }))
-}
-
-export function getPreview(tripId) {
-  return demoMode ? demoTrips[tripId]?.gps_points : undefined
-}
-
-export async function predict(tripId, signal) {
-  if (demoMode) {
-    await new Promise(resolve => setTimeout(resolve, 350))
-    signal?.throwIfAborted()
-    return normalizePrediction(demoTrips[tripId], tripId)
+  if (!env.DEV && (url.protocol !== 'https:' || /^(localhost\.?|.*\.localhost\.?|127\.|0\.0\.0\.0$|\[::1\]$)/i.test(url.hostname))) {
+    throw new Error('The public API needs an HTTPS URL or a same-origin path.')
   }
-  return normalizePrediction(await request('/predict', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ trip_id: tripId }), signal,
-  }), tripId)
+  return value
 }
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function createApiClient(env = {}, fetcher = globalThis.fetch) {
+  const demoMode = env.DEV === true && env.VITE_DEMO_MODE === 'true'
+  const requireTrained = !env.DEV
+
+  async function request(path, { signal, ...options } = {}) {
+    const base = resolveApiBase(env)
+    const timeout = AbortSignal.timeout(45000)
+    let response
+    let payload
+    try {
+      response = await fetcher(`${base}${path}`, { ...options, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+      payload = await response.json().catch(error => {
+        if (error instanceof SyntaxError) return undefined
+        throw error
+      })
+    } catch (error) {
+      if (signal?.aborted) throw error
+      throw new Error(timeout.aborted ? 'The API request timed out.' : 'Could not reach the API. Check the connection and retry.', { cause: error })
+    }
+    if (!response.ok) {
+      const detail = typeof payload?.detail === 'string' ? ` ${payload.detail}` : ''
+      throw new ApiError(`API request failed (HTTP ${response.status}).${detail}`, response.status)
+    }
+    if (payload === undefined) throw new Error('The API did not return valid JSON.')
+    return payload
+  }
+
+  return {
+    demoMode,
+    requireTrained,
+    async getReady(signal) {
+      if (demoMode) return null
+      try {
+        return normalizeReadiness(await request('/ready', { signal }))
+      } catch (error) {
+        if (error.status === 503) return null
+        throw error
+      }
+    },
+    async getTrips(signal) {
+      return demoMode ? Object.keys(demoTrips) : normalizeTrips(await request('/trips', { signal }))
+    },
+    async getCatalog(signal) {
+      if (demoMode) return new Map()
+      try {
+        return normalizeCatalog(await request('/catalog', { signal }))
+      } catch (error) {
+        if (error.status === 404) return new Map()
+        throw error
+      }
+    },
+    getPreview(tripId) {
+      return demoMode ? demoTrips[tripId]?.gps_points : undefined
+    },
+    async predict(tripId, signal) {
+      if (demoMode) {
+        await new Promise(resolve => setTimeout(resolve, 350))
+        signal?.throwIfAborted()
+        return normalizePrediction({ ...demoTrips[tripId], inference_mode: 'fixture' }, tripId)
+      }
+      const result = normalizePrediction(await request('/predict', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trip_id: tripId }), signal,
+      }), tripId)
+      if (requireTrained && result.mode !== 'trained') throw new Error('The public demo requires a trained prediction.')
+      return result
+    },
+  }
+}
+
+export const api = createApiClient(import.meta.env)
