@@ -1,4 +1,19 @@
 __pycache__/
+.pytest_cache/
+/output/
+/results/**/*.html
+*.gpx
+*.osm.pbf
+*.graphml
+*.track
+*.nodes
+*.arcs
+*.route
+!/sample_data/0000100[123]/0000100[123].track
+!/sample_data/0000100[123]/0000100[123].nodes
+!/sample_data/0000100[123]/0000100[123].arcs
+!/sample_data/00001001/00001001.route
+/Microsoft/Windows/PowerShell/ModuleAnalysisCache
 *.pyc
 .venv/
 data/
@@ -7,7 +22,6 @@ Student folder/
 results/person1/*_features.csv
 results/person1/*_labeled.csv
 results/person1/*_alignment.csv
-results/person1/*.html
 results/person1/*_trajectory.png
 results/person1/dataset_summary.csv
 results/person1/label_quality.csv
