@@ -1,31 +1,38 @@
-![PathSnap · The Route Atlas — From noisy GPS to a connected route](docs/assets/banner.svg)
+[![PathSnap · The Route Atlas — Open the live demo](docs/assets/banner.svg)](https://path-snap.vercel.app/)
+
+<p align="center">
+  <strong><a href="https://path-snap.vercel.app/">Launch live demo ↗</a></strong> &nbsp; · &nbsp;
+  <a href="docs/assets/pathsnap-demo.mp4">Watch the walkthrough (MP4)</a> &nbsp; · &nbsp;
+  <a href="https://pathsnap-api-x0xi.onrender.com/docs">Explore the API</a>
+</p>
 
 <p align="center">
   <a href="#run-locally">Run locally</a> ·
   <a href="#three-journeys">Sample journeys</a> ·
   <a href="#how-it-works">Architecture</a> ·
-  <a href="#academic-results">Results</a> ·
-  <a href="backend/README.md">API guide</a>
+  <a href="#academic-results">Academic results</a>
 </p>
 
 When two streets are 16 metres apart, a GPS reading can land closer to the wrong one. **PathSnap** uses the points before and after it to work out which sequence of roads best explains the journey. This is called *map matching*.
 
-The repository includes a trained classifier and three generated journeys. Each click on **Reconstruct route** runs inference on your machine. You can try all three without downloading the academic dataset.
+**[Try Urban Turns](https://path-snap.vercel.app/#journeys)**. Wait for **Trained model ready**, then click **Reconstruct route**. Compare the terracotta GPS points with the teal route using **GPS**, **Route** and **Overlay**. No login or download is needed.
+
+The React and Leaflet app runs on Vercel. Each reconstruction calls the FastAPI service on Render, where a trained HistGradientBoosting classifier scores candidate roads and HMM/Viterbi decoding selects the route. After inactivity the server can take a minute or more to wake up. The page retries automatically.
 
 ## Three journeys
 
-Start with **Urban Turns**. Switch between **GPS**, **Route** and **Overlay** to see where the terracotta observations drift away from the teal route. This journey includes an authored reference so you can check the model's choices.
+**Urban Turns** follows a grid through several right-angle turns. In the run below, 26 of 27 observations matched the authored reference. All 26 eligible transitions were connected. That distinction matters because a continuous route can still follow the wrong street.
 
-![Urban Turns in Route Atlas with 27 GPS observations, a reconstructed route and journey metrics](docs/assets/urban-turns.png)
+[![Urban Turns on the live site with 27 GPS observations and 96.3% reference accuracy](docs/assets/urban-turns.png)](https://path-snap.vercel.app/#journeys)
 
 | [Parallel Roads](docs/assets/parallel-roads.png) | [Signal Gap](docs/assets/signal-gap.png) |
 | --- | --- |
 | Two roads run side by side. Watch which corridor the decoder selects as the observations drift between them. | A 23-second outage exceeds the decoder's ten-second limit. The map draws two blocks and leaves the gap open. |
 | [![Parallel Roads reconstruction](docs/assets/parallel-roads.png)](docs/assets/parallel-roads.png) | [![Signal Gap reconstruction with two separate route blocks](docs/assets/signal-gap.png)](docs/assets/signal-gap.png) |
 
-Both journeys show **N/A** for accuracy because neither has a reference route. Continuity counts connected transitions among eligible pairs and excludes invalid time gaps. A continuous route can still follow the wrong street.
+Parallel Roads and Signal Gap show **N/A** for accuracy because neither has a reference route. Continuity measures connected transitions among eligible pairs, excluding invalid time gaps.
 
-All three screenshots show local trained inference on [generated roads and observations](sample_data/README.md). Timing varies by machine. These examples illustrate model behaviour and cannot establish real-world accuracy.
+The screenshots and silent walkthrough use captures from the live site. All three journeys use [generated roads and GPS observations](sample_data/README.md). They illustrate model behaviour and cannot establish real-world accuracy. The academic evaluation below used a separate dataset.
 
 ## How it works
 
@@ -103,7 +110,7 @@ Open http://localhost:5173, choose a journey, and select **Reconstruct route**. 
 
 ## Hosting the sample app
 
-The [Render and Vercel guide](report/deployment.md) covers the Linux image, free-tier constraints, allowed origins and checks for trained inference. The public configuration serves only the three bundled journeys.
+The [Render and Vercel guide](report/deployment.md) covers the Linux image, free-tier constraints, allowed origins and checks for trained inference. See the [API guide](backend/README.md) for local configuration or check [live model readiness](https://pathsnap-api-x0xi.onrender.com/ready). The public configuration serves only the three bundled journeys.
 
 ## Tests and configuration
 
