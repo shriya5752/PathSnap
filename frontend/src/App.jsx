@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, Compass, MapPin, RotateCw } from 'lucide-react'
 import RouteMap from './components/RouteMap.jsx'
-import { api, inferenceLabel } from './services/api.js'
+import { api, inferenceLabel, waitForReady } from './services/api.js'
 import './App.css'
 
 const empty = []
@@ -33,15 +33,25 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    Promise.all([api.getTrips(signal), api.getCatalog(signal), api.getReady(signal)]).then(([ids, metadata, ready]) => {
+    const timer = setTimeout(() => {
+      if (!signal.aborted) setCatalog(current => ({ ...current, warming: true }))
+    }, 2500)
+    async function connect() {
+      const ready = await waitForReady(api, signal)
+      if (signal.aborted) return
+      const [ids, metadata] = await Promise.all([api.getTrips(signal), api.getCatalog(signal)])
       if (signal.aborted) return
       setCatalog({ ids, metadata, status: 'ready' })
       setReadiness(ready)
       setSelected(current => ids.includes(current) ? current : (ids[0] ?? ''))
-    }).catch(reason => {
+    }
+    connect().catch(reason => {
       if (!signal.aborted) setCatalog({ ids: [], metadata: new Map(), status: 'error', error: reason.message })
-    })
-    return () => controller.abort()
+    }).finally(() => clearTimeout(timer))
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [attempt])
 
   useEffect(() => () => active.current?.abort(), [])
@@ -135,7 +145,9 @@ export default function App() {
         <aside className="journey-sidebar">
           <p className="eyebrow">Journey catalog</p>
           <h2>Choose a journey</h2>
-          {catalog.status === 'loading' && <p className="sidebar-note" role="status">Loading journeys…</p>}
+          {catalog.status === 'loading' && <p className="sidebar-note" role="status">
+            {catalog.warming ? 'Waiting for the inference server. It can take a minute to wake after inactivity. We’ll keep checking.' : 'Loading journeys…'}
+          </p>}
           {catalog.status === 'ready' && !catalog.ids.length && <p className="sidebar-note">The API has no journeys to reconstruct.</p>}
           {catalog.ids.length > 0 && (catalog.ids.length <= 5 ?
             <fieldset className="journey-list">

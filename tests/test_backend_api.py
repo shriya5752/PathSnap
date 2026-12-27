@@ -13,7 +13,7 @@ MODEL_NAME = "HistGradientBoostingClassifier + HMM/Viterbi"
 @pytest.fixture(autouse=True)
 def clear_backend_environment(monkeypatch):
     for variable in (
-        "PATHSNAP_MODE", "PATHSNAP_TRIP_ROOT", "PATHSNAP_MODEL",
+        "PATHSNAP_MODE", "PATHSNAP_TRIP_ROOT", "PATHSNAP_MODEL", "PATHSNAP_PUBLIC",
         "PATHSNAP_EVALUATE_REFERENCE", "PATHSNAP_EXTRA_ORIGINS",
     ):
         monkeypatch.delenv(variable, raising=False)
@@ -27,6 +27,30 @@ def trained_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("PATHSNAP_MODEL", str(MODEL))
     monkeypatch.setenv("PATHSNAP_EVALUATE_REFERENCE", "1")
     return tmp_path
+
+
+def test_public_configuration_and_cors(monkeypatch):
+    monkeypatch.chdir(DEFAULT_ROOT.parent)
+    monkeypatch.setenv("PATHSNAP_PUBLIC", "1")
+    with pytest.raises(ValueError, match="bundled"):
+        configured_app()
+    monkeypatch.setenv("PATHSNAP_MODE", "trained")
+    monkeypatch.setenv("PATHSNAP_TRIP_ROOT", "sample_data")
+    monkeypatch.setenv("PATHSNAP_MODEL", "artifacts/person2/hgb_full_train.joblib")
+    for invalid in ("", "*", "http://localhost:5173", "https://example.org/"):
+        monkeypatch.setenv("PATHSNAP_EXTRA_ORIGINS", invalid)
+        with pytest.raises(ValueError, match="HTTPS"):
+            configured_app()
+    origin = "https://pathsnap.example.org"
+    monkeypatch.setenv("PATHSNAP_EXTRA_ORIGINS", origin)
+    client = TestClient(configured_app())
+    assert client.get("/trips").json() == ["00001001", "00001002", "00001003"]
+    for site in [origin, "http://localhost:5173", "https://other.example.org"]:
+        response = client.options("/predict", headers={
+            "Origin": site, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        })
+        assert response.headers.get("access-control-allow-origin") == (origin if site == origin else None)
 
 
 def test_trained_http_prediction_for_catalog(trained_settings):

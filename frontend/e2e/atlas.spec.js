@@ -70,6 +70,28 @@ test('selects real journeys and renders both Signal Gap blocks independently', a
   }
 })
 
+test('explains a slow start and waits for trained readiness before requesting trips', async ({ page }) => {
+  let requestedTrips = false
+  page.on('request', request => {
+    if (request.url().endsWith('/trips')) requestedTrips = true
+  })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/ready', async route => {
+    await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  try {
+    await expect(page.getByText(/Waiting for the inference server/)).toBeVisible()
+    expect(requestedTrips).toBe(false)
+  } finally {
+    release()
+  }
+  await expect(page.getByText('Trained model ready', { exact: true })).toBeVisible()
+  expect(requestedTrips).toBe(true)
+})
+
 test('reports catalog and prediction failures and retries using the trained API', async ({ page }) => {
   await page.route('**/trips', route => route.abort())
   await page.goto('/')

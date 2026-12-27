@@ -90,13 +90,42 @@ class ApiError extends Error {
   }
 }
 
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+// Only retry the idempotent readiness probe. Never replay a prediction.
+export async function waitForReady(client, signal, sleep = pause) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      const ready = await client.getReady(signal)
+      if (ready || !client.requireTrained) return ready
+    } catch (error) {
+      if (signal?.aborted || !client.requireTrained || ![0, 502, 503, 504].includes(error.status)) throw error
+    }
+    if (attempt < 2) await sleep(3000 * (attempt + 1), signal)
+  }
+  throw new Error('The trained server is still unavailable. Please retry the connection.')
+}
+
 export function createApiClient(env = {}, fetcher = globalThis.fetch) {
   const demoMode = env.DEV === true && env.VITE_DEMO_MODE === 'true'
   const requireTrained = !env.DEV
 
   async function request(path, { signal, ...options } = {}) {
     const base = resolveApiBase(env)
-    const timeout = AbortSignal.timeout(45000)
+    const timeout = AbortSignal.timeout(path === '/ready' ? 60000 : 45000)
     let response
     let payload
     try {
@@ -107,7 +136,7 @@ export function createApiClient(env = {}, fetcher = globalThis.fetch) {
       })
     } catch (error) {
       if (signal?.aborted) throw error
-      throw new Error(timeout.aborted ? 'The API request timed out.' : 'Could not reach the API. Check the connection and retry.', { cause: error })
+      throw new ApiError(timeout.aborted ? 'The API request timed out.' : 'Could not reach the API. Check the connection and retry.', 0)
     }
     if (!response.ok) {
       const detail = typeof payload?.detail === 'string' ? ` ${payload.detail}` : ''

@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from time import perf_counter
 from typing import Literal
 
@@ -68,7 +69,7 @@ def _demo_response():
     }
 
 
-def create_app(store=None, scorer=None, evaluate_reference=False, extra_origins=(), *, require_trained=False):
+def create_app(store=None, scorer=None, evaluate_reference=False, extra_origins=(), *, require_trained=False, public=False):
     if require_trained:
         if store is None or not isinstance(scorer, ModelScorer):
             raise ValueError("Trained serving requires a trip catalog and model scorer.")
@@ -76,7 +77,7 @@ def create_app(store=None, scorer=None, evaluate_reference=False, extra_origins=
     app = FastAPI(title="PathSnap", description="Map matching and route reconstruction")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", *extra_origins],
+        allow_origins=list(extra_origins) if public else ["http://localhost:5173", *extra_origins],
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
     )
@@ -144,9 +145,18 @@ def create_app(store=None, scorer=None, evaluate_reference=False, extra_origins=
 
 
 def configured_app():
+    public = os.environ.get("PATHSNAP_PUBLIC") == "1"
+    origins = [item.strip() for item in os.environ.get("PATHSNAP_EXTRA_ORIGINS", "").split(",") if item.strip()]
     mode = os.environ.get("PATHSNAP_MODE", "auto")
     root = os.environ.get("PATHSNAP_TRIP_ROOT")
     model = os.environ.get("PATHSNAP_MODEL")
+    if public:
+        if mode != "trained" or root != "sample_data" or model != "artifacts/person2/hgb_full_train.joblib":
+            raise ValueError("Public serving requires the bundled trained model and sample_data.")
+        if not origins or any(not re.fullmatch(r"https://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", origin) for origin in origins):
+            raise ValueError("Set PATHSNAP_EXTRA_ORIGINS to exact HTTPS origins without trailing slashes.")
+        if set(TripStore(root).trip_ids()) != {"00001001", "00001002", "00001003"}:
+            raise ValueError("Public serving requires exactly the three sample journeys.")
     if mode not in {"auto", "trained"}:
         raise ValueError("PATHSNAP_MODE must be 'auto' or 'trained'.")
     require_trained = mode == "trained"
@@ -156,12 +166,12 @@ def configured_app():
         scorer = ModelScorer(model, validate=require_trained) if model else None
     except Exception as error:
         raise ValueError(f"PATHSNAP_MODEL could not be loaded or validated: {error}") from error
-    origins = os.environ.get("PATHSNAP_EXTRA_ORIGINS", "").split(",")
     return create_app(
         store=TripStore(root) if root else None,
         scorer=scorer,
         evaluate_reference=os.environ.get("PATHSNAP_EVALUATE_REFERENCE") == "1",
-        extra_origins=[origin.strip() for origin in origins if origin.strip()],
+        extra_origins=origins,
+        public=public,
         require_trained=require_trained,
     )
 

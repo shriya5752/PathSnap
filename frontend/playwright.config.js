@@ -3,8 +3,10 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const api = 'http://127.0.0.1:8767'
-const frontend = 'http://127.0.0.1:5178'
+const apiPort = Number(process.env.PATHSNAP_TEST_API_PORT || 8767)
+const uiPort = Number(process.env.PATHSNAP_TEST_UI_PORT || 5178)
+const api = `http://127.0.0.1:${apiPort}`
+const frontend = `http://127.0.0.1:${uiPort}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -13,7 +15,7 @@ export default defineConfig({
   use: { baseURL: frontend, channel: process.env.PATHSNAP_BROWSER_CHANNEL || undefined },
   webServer: [
     {
-      command: 'python -m uvicorn backend.main:app --host 127.0.0.1 --port 8767',
+      command: `python -m uvicorn backend.main:app --host 127.0.0.1 --port ${apiPort}`,
       cwd: root,
       url: `${api}/ready`,
       timeout: 60000,
@@ -26,7 +28,7 @@ export default defineConfig({
       },
     },
     {
-      command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5178 --strictPort',
+      command: `node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${uiPort} --strictPort`,
       url: frontend,
       timeout: 60000,
       env: { VITE_API_URL: api, VITE_DEMO_MODE: 'false' },

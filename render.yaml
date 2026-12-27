@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: pathsnap-api
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    envVars:
+      - key: PATHSNAP_EXTRA_ORIGINS
+        sync: false
