@@ -117,3 +117,19 @@ test('an API failure never switches to fixtures', async () => {
   const client = createApiClient({ DEV: true }, async () => { throw new TypeError('Network error') })
   await assert.rejects(client.getTrips(), /Could not reach the API/)
 })
+
+test('cold startup retries temporary failures and respects cancellation', async () => {
+  const { waitForReady } = await import('../src/services/api.js')
+  const ready = { status: 'ready', inference_mode: 'trained', model_name: 'HistGradientBoostingClassifier + HMM/Viterbi' }
+  const replies = [new Response('', { status: 502 }), new Response('', { status: 503 }), Response.json(ready)]
+  const delays = []
+  const client = createApiClient({}, async () => replies.shift())
+  assert.deepEqual(await waitForReady(client, undefined, ms => delays.push(ms)), ready)
+  assert.deepEqual(delays, [3000, 6000])
+  const controller = new AbortController()
+  const offline = createApiClient({}, async () => { throw new TypeError('offline') })
+  await assert.rejects(waitForReady(offline, controller.signal, () => controller.abort()), { name: 'AbortError' })
+  await assert.rejects(waitForReady(offline, undefined, () => {}), /still unavailable/)
+  const missing = createApiClient({}, async () => new Response('', { status: 404 }))
+  await assert.rejects(waitForReady(missing, undefined, assert.fail), /404/)
+})

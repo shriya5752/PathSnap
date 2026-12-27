@@ -101,6 +101,10 @@ npm.cmd run dev -- --host localhost --port 5173 --strictPort
 
 Open http://localhost:5173, choose a journey, and select **Reconstruct route**. The model in reconstruction details should be **HistGradientBoostingClassifier + HMM/Viterbi**. The generated road layer is drawn from the trip files on a neutral map. See the [sample catalog](sample_data/README.md) for trip IDs and metric interpretation.
 
+## Hosting the sample app
+
+The [Render and Vercel guide](report/deployment.md) covers the Linux image, free-tier constraints, allowed origins and checks for trained inference. The public configuration serves only the three bundled journeys.
+
 ## Tests and configuration
 
 <details>
